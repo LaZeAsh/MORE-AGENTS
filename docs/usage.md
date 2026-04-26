@@ -148,11 +148,11 @@ In a repository where the app is installed, comment on a PR:
 @more-agents resolve
 ```
 
-The app ignores unmentioned PRs. For a mentioned PR it creates an isolated local clone, installs
-dependencies with locked/frozen package-manager commands where possible, attempts a real merge,
-runs configured `test_commands` or basic checks, asks Codex CLI to resolve conflicts or repair
-check failures, pushes verified commits to the PR branch when allowed, merges through the GitHub
-API, posts a PR status comment, and writes `.more-agents/runs/<run-id>/merge-checklist.md`.
+The app ignores unmentioned PRs. For a mentioned PR it creates an isolated local clone, attempts a
+real merge, runs configured `test_commands` or basic checks, asks Codex CLI to resolve conflicts or
+repair check failures, pushes verified commits to the PR branch when allowed, merges through the
+GitHub API, posts a PR status comment, and writes
+`.more-agents/runs/<run-id>/merge-checklist.md`.
 When GitHub does not allow writes to the original PR head, the app pushes the verified resolution to
 a replacement branch, opens or updates a replacement PR against the same base branch, and merges
 that replacement PR instead of stopping at a blocker.
@@ -165,9 +165,15 @@ After verification passes, the app records the resolution in
 `.more-agents/memory/pr-resolutions/pr-<number>.md`. Those brief markdown notes are included in
 future Codex prompts so earlier design decisions guide later conflict resolutions.
 
+Dependency installation is skipped by default so conflict resolution is not blocked by package
+manager, registry, or platform-specific build failures. Set `conflicts.install_dependencies: true`
+to run locked/frozen install commands before analysis; failed installs are reported as setup
+warnings and the resolver continues unless `conflicts.require_dependency_installation: true` is
+also set.
+
 For Python repositories, default verification follows the project toolchain. Repositories with
-`uv.lock` run `uv sync --frozen --all-extras`, then `uv run pytest` and `uv run ruff check .`;
-plain `pyproject.toml` repositories fall back to `python -m pytest` and `python -m ruff check .`.
+`uv.lock` run `uv run pytest` and `uv run ruff check .`; plain `pyproject.toml` repositories fall
+back to `python -m pytest` and `python -m ruff check .`.
 
 No dry-run, mock provider, fake PR payload, or placeholder success marks a conflict workflow
 complete.

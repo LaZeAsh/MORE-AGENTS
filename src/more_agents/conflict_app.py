@@ -111,15 +111,27 @@ class ConflictWebhookApp:
             )
             workspace = workspace_manager.prepare(run.pr)
             run.workspace_path = workspace
-            await self._progress(
-                github,
-                run,
-                phase="installing",
-                status="analyzing",
-                summary="Installing dependencies with locked package-manager commands.",
-            )
-            install_results = workspace_manager.install_dependencies(workspace)
-            _raise_if_failed(install_results, "Dependency installation failed.")
+            if self.config.conflicts.install_dependencies:
+                await self._progress(
+                    github,
+                    run,
+                    phase="installing",
+                    status="analyzing",
+                    summary="Installing dependencies with locked package-manager commands.",
+                )
+                install_results = workspace_manager.install_dependencies(workspace)
+                run.checklist.dependency_installation = install_results
+                if _failed(install_results):
+                    run.checklist.setup_warnings.append(
+                        _failure_summary(
+                            install_results,
+                            "Dependency installation failed; continuing to resolve conflicts.",
+                        )
+                    )
+                    if self.config.conflicts.require_dependency_installation:
+                        _raise_if_failed(install_results, "Dependency installation failed.")
+            else:
+                run.metadata["dependency_installation"] = {"skipped": True}
             await self._progress(
                 github,
                 run,
@@ -497,6 +509,7 @@ class ConflictWebhookApp:
             for item in verification or []
         )
         previous_attempts_text = "\n\n".join(previous_attempts or [])
+        setup_warnings_text = "\n".join(run.checklist.setup_warnings) or "No setup warnings."
         pr_analysis = run.pr_analysis
         trigger_comment = (
             pr_analysis.trigger_comment
@@ -535,6 +548,9 @@ Head SHA: {run.pr.head.sha}
 Conflict files:
 {chr(10).join(run.checklist.conflict_files)}
 
+Setup warnings:
+{setup_warnings_text}
+
 Merge stdout:
 {merge_stdout}
 
@@ -550,10 +566,15 @@ Previous resolution attempts:
 Rules:
 - Edit files directly in this clone.
 - Resolve in favor of the repository objective and the PR objective together.
+- Preserve existing functionality, public APIs, and user-visible behavior unless the PR explicitly
+  requires a behavior change.
+- Keep changes limited to resolving the conflict or verification failure; do not refactor, rewrite,
+  or simplify unrelated working code.
 - Use repository memory as design guidance for consistency with earlier resolutions.
 - Inspect the PR diff locally before editing.
 - Start with `{diff_command}` and narrow into relevant files.
 - Run lightweight checks if useful, but the harness will run configured verification.
+- Dependency installation may be skipped or unavailable; do not treat that alone as a blocker.
 - Do not edit .git or .more-agents runtime state.
 - Do not invent success; leave the tree in a genuinely mergeable, compiling state.
 """
@@ -575,6 +596,14 @@ def _resolution_patterns(run: ConflictRunState) -> str:
 
 def _failed(results: list[CommandResult]) -> bool:
     return any(item.return_code != 0 for item in results)
+
+
+def _failure_summary(results: list[CommandResult], message: str) -> str:
+    failed = [item for item in results if item.return_code != 0]
+    if not failed:
+        return ""
+    first = failed[0]
+    return f"{message} First failed command: `{first.command}` exited {first.return_code}."
 
 
 def _raise_if_failed(results: list[CommandResult], message: str) -> None:

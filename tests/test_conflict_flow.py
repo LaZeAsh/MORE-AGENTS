@@ -130,6 +130,73 @@ def test_plain_python_projects_keep_python_verification(tmp_path):
     ]
 
 
+@pytest.mark.asyncio
+async def test_conflict_run_skips_dependency_installation_by_default(tmp_path, monkeypatch):
+    repo = _clean_merge_repo(tmp_path)
+    pr = _mentioned_pr(
+        base_sha=repo["base_sha"],
+        head_sha=repo["head_sha"],
+        clone_url=str(repo["source"]),
+    )
+    run = ConflictRunState(
+        repo=pr.repo,
+        pr=pr,
+        root=tmp_path / "state",
+        checklist=ConflictChecklistItem(pr_number=pr.number, title=pr.title),
+    )
+    app = ConflictWebhookApp(tmp_path / "state", AppConfig())
+    fake_github = _FakeConflictGitHub()
+
+    def fail_if_called(self, workspace):
+        raise AssertionError("dependency installation should be skipped by default")
+
+    monkeypatch.setattr(ConflictWorkspace, "install_dependencies", fail_if_called)
+
+    await app._process_run(run, fake_github, token="token")
+
+    assert run.checklist.status == "merged"
+    assert run.checklist.dependency_installation == []
+    assert run.metadata["dependency_installation"] == {"skipped": True}
+    assert fake_github.merged_numbers == [pr.number]
+
+
+@pytest.mark.asyncio
+async def test_conflict_run_continues_after_optional_dependency_install_failure(
+    tmp_path, monkeypatch
+):
+    repo = _clean_merge_repo(tmp_path)
+    pr = _mentioned_pr(
+        base_sha=repo["base_sha"],
+        head_sha=repo["head_sha"],
+        clone_url=str(repo["source"]),
+    )
+    run = ConflictRunState(
+        repo=pr.repo,
+        pr=pr,
+        root=tmp_path / "state",
+        checklist=ConflictChecklistItem(pr_number=pr.number, title=pr.title),
+    )
+    config = AppConfig()
+    config.conflicts.install_dependencies = True
+    app = ConflictWebhookApp(tmp_path / "state", config)
+    fake_github = _FakeConflictGitHub()
+
+    monkeypatch.setattr(
+        ConflictWorkspace,
+        "install_dependencies",
+        lambda self, workspace: [
+            CommandResult(command="pip install -r requirements.txt", return_code=1)
+        ],
+    )
+
+    await app._process_run(run, fake_github, token="token")
+
+    assert run.checklist.status == "merged"
+    assert run.checklist.dependency_installation[0].return_code == 1
+    assert "Dependency installation failed" in run.checklist.setup_warnings[0]
+    assert fake_github.merged_numbers == [pr.number]
+
+
 def test_checklist_report_and_status_comment_are_written(tmp_path):
     pr = _mentioned_pr()
     run = ConflictRunState(
@@ -251,6 +318,46 @@ class _FakeReplacementGitHub:
     ) -> dict:
         self.merged_numbers.append(number)
         return {"merged": True, "sha": sha, "commit_title": commit_title}
+
+
+class _FakeConflictGitHub:
+    def __init__(self) -> None:
+        self.comments: dict[int, str] = {}
+        self.statuses: list[tuple[str, str]] = []
+        self.merged_numbers: list[int] = []
+        self._comment_id = 100
+
+    async def create_comment(self, number: int, body: str) -> int:
+        self._comment_id += 1
+        self.comments[self._comment_id] = body
+        return self._comment_id
+
+    async def update_comment(self, comment_id: int, body: str) -> None:
+        self.comments[comment_id] = body
+
+    async def create_status(self, sha: str, state: str, description: str) -> None:
+        self.statuses.append((state, description))
+
+    async def merge_pr_number(
+        self,
+        number: int,
+        *,
+        sha: str | None = None,
+        commit_title: str | None = None,
+    ) -> dict:
+        self.merged_numbers.append(number)
+        return {"merged": True, "sha": sha, "commit_title": commit_title}
+
+
+def _clean_merge_repo(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    _git(source, "init", "-b", "main")
+    base_sha = _commit(source, "README.md", "base\n", "base")
+    _git(source, "checkout", "-B", "feature")
+    head_sha = _commit(source, "feature.txt", "feature\n", "feature")
+    _git(source, "checkout", "main")
+    return {"source": source, "base_sha": base_sha, "head_sha": head_sha}
 
 
 def _mentioned_pr(

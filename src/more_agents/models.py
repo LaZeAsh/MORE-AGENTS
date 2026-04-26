@@ -190,6 +190,8 @@ class ConflictChecklistItem(BaseModel):
     ] = "received"
     webhook_delivery_id: str | None = None
     conflict_files: list[str] = Field(default_factory=list)
+    dependency_installation: list[CommandResult] = Field(default_factory=list)
+    setup_warnings: list[str] = Field(default_factory=list)
     verification: list[CommandResult] = Field(default_factory=list)
     resolution_summary: str = ""
     blocked_reason: str | None = None

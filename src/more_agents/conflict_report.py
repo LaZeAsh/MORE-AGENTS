@@ -30,6 +30,10 @@ def write_checklist(run: ConflictRunState) -> Path:
         "",
         *(f"- `{file}`" for file in item.conflict_files),
         "",
+        "## Setup",
+        "",
+        *_setup_lines(item),
+        "",
         "## Verification",
         "",
         *_verification_lines(item),
@@ -57,6 +61,8 @@ def status_comment(run: ConflictRunState) -> str:
     ]
     if item.conflict_files:
         lines.extend(["", "Conflict files:", *[f"- `{path}`" for path in item.conflict_files]])
+    if item.setup_warnings:
+        lines.extend(["", "Setup warnings:", *[f"- {warning}" for warning in item.setup_warnings]])
     if item.verification:
         failed = [result for result in item.verification if result.return_code != 0]
         state = "passed" if not failed else "failed"
@@ -68,6 +74,18 @@ def status_comment(run: ConflictRunState) -> str:
 
 def _box(done: bool, text: str) -> str:
     return f"- [{'x' if done else ' '}] {text}"
+
+
+def _setup_lines(item: ConflictChecklistItem) -> list[str]:
+    lines: list[str] = []
+    if item.dependency_installation:
+        for result in item.dependency_installation:
+            status = "passed" if result.return_code == 0 else f"failed ({result.return_code})"
+            lines.append(f"- `{result.command}`: {status}")
+    else:
+        lines.append("Dependency installation was skipped.")
+    lines.extend(f"- Warning: {warning}" for warning in item.setup_warnings)
+    return lines
 
 
 def _verification_lines(item: ConflictChecklistItem) -> list[str]:

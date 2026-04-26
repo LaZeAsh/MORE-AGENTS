@@ -32,6 +32,8 @@ class GitHubAppConfig(BaseModel):
 
 class ConflictConfig(BaseModel):
     workspace_root: str = ".more-agents/workspaces"
+    install_dependencies: bool = False
+    require_dependency_installation: bool = False
     install_timeout_seconds: int = 900
     verification_timeout_seconds: int = 1200
     cleanup_workspaces: bool = True
