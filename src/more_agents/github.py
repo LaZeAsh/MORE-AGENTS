@@ -28,7 +28,14 @@ class GitHubService:
             "X-GitHub-Api-Version": "2022-11-28",
         }
 
-    async def create_or_update_pr(self, branch: str, title: str, body: str) -> PullRequestState:
+    async def create_or_update_pr(
+        self,
+        branch: str,
+        title: str,
+        body: str,
+        *,
+        base: str = "main",
+    ) -> PullRequestState:
         if self.dry_run or not self.repo:
             return PullRequestState(branch=branch, title=title, body=body, url=None)
         if not self.token:
@@ -70,7 +77,7 @@ class GitHubService:
                 response = await client.post(
                     f"https://api.github.com/repos/{self.repo}/pulls",
                     headers=self.headers,
-                    json={"head": branch, "base": "main", "title": title, "body": body},
+                    json={"head": branch, "base": base, "title": title, "body": body},
                 )
                 if response.status_code == 422:
                     return PullRequestState(

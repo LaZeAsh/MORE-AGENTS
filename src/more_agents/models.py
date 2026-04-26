@@ -173,6 +173,8 @@ class PullRequestAnalysis(BaseModel):
     objective: str
     risk_areas: list[str] = Field(default_factory=list)
     changed_files: list[str] = Field(default_factory=list)
+    trigger_comment: str = ""
+    diff_context: str = ""
 
 
 class ConflictChecklistItem(BaseModel):

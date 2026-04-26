@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -221,13 +222,14 @@ def status(
 
 @app.command("webhook-server")
 def webhook_server(
-    root: Annotated[Path, typer.Option("--root", help="MORE AGENTS state root.")] = Path("."),
+    root: Annotated[Path | None, typer.Option("--root", help="MORE AGENTS state root.")] = None,
     host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
     port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8080,
 ) -> None:
-    root = root.resolve()
+    root = _prepare_webhook_root(root)
     load_env_files(Path.cwd(), root)
     config = load_config(root)
+    _echo_info(f"Using webhook state root: {root}")
     _echo_info(f"Starting GitHub App webhook server on http://{host}:{port}/webhook")
     serve_webhooks(root, config, host, port)
 
@@ -296,6 +298,28 @@ def _ensure_github_remote(root: Path, repo: str, token_env: str) -> None:
         reason = push.stderr or push.stdout or f"git push failed for {branch}"
         raise typer.BadParameter(reason)
     _echo_success(f"GitHub repo {repo_status}; origin {remote_status}; pushed {branch}.")
+
+
+def _default_webhook_root() -> Path:
+    configured = os.getenv("MORE_AGENTS_STATE_ROOT")
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".more-agents-state"
+
+
+def _prepare_webhook_root(root: Path | None) -> Path:
+    target = (root or _default_webhook_root()).expanduser().resolve()
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        probe = target / ".write-test"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+    except OSError as exc:
+        raise typer.BadParameter(
+            f"Cannot write MORE AGENTS state root `{target}`. "
+            "Pass --root to a writable directory or set MORE_AGENTS_STATE_ROOT."
+        ) from exc
+    return target
 
 
 @app.command()

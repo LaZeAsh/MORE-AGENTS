@@ -229,7 +229,7 @@ def _run_shell(
 def _install_commands(workspace: Path, *, allow_scripts: bool) -> list[str]:
     commands: list[str] = []
     if (workspace / "uv.lock").exists():
-        commands.append("uv sync --frozen")
+        commands.append("uv sync --frozen --all-extras")
     elif (workspace / "poetry.lock").exists():
         commands.append("poetry install --sync --no-interaction")
     elif (workspace / "requirements.txt").exists():
@@ -258,8 +258,7 @@ def _install_commands(workspace: Path, *, allow_scripts: bool) -> list[str]:
 def _default_check_commands(workspace: Path) -> list[str]:
     commands: list[str] = []
     if (workspace / "pyproject.toml").exists():
-        commands.append("python -m pytest")
-        commands.append("python -m ruff check .")
+        commands.extend(_python_check_commands(workspace))
     if (workspace / "package.json").exists():
         commands.append("npm run lint --if-present")
         commands.append("npm test --if-present")
@@ -268,6 +267,20 @@ def _default_check_commands(workspace: Path) -> list[str]:
     if (workspace / "Cargo.toml").exists():
         commands.append("cargo test --locked")
     return commands
+
+
+def _python_check_commands(workspace: Path) -> list[str]:
+    if (workspace / "uv.lock").exists():
+        return ["uv run pytest", "uv run ruff check ."]
+    if (workspace / "poetry.lock").exists():
+        return ["poetry run pytest", "poetry run ruff check ."]
+    if (workspace / ".more-agents-venv").exists():
+        activate = ". .more-agents-venv/bin/activate"
+        return [
+            f"{activate} && python -m pytest",
+            f"{activate} && python -m ruff check .",
+        ]
+    return ["python -m pytest", "python -m ruff check ."]
 
 
 def _authenticated_clone_url(clone_url: str, token: str) -> str:

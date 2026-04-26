@@ -131,9 +131,13 @@ Each delivery gets a disposable workspace:
 The app clones the real repository with an installation token, fetches the base and head SHAs,
 creates an integration branch, and attempts a no-ff merge. Clean PRs still run dependency install
 and verification before merge. Conflicted PRs invoke Codex CLI inside the disposable clone, commit
-the real resolution, run verification, and push back to the PR branch when writable. If the PR head
-cannot be written, the app pushes a replacement resolution branch and reports that blocker on the
-original PR.
+the real resolution, run verification, and push back to the PR branch when writable. Codex receives
+the repository markdown memory, the extra text from the triggering `@more-agents resolve ...`
+comment, and compact local diff context before editing. If the PR head cannot be written, the app
+pushes a verified replacement resolution branch, opens or updates a replacement PR against the
+original base branch, and merges that replacement PR.
 
-Durable state is limited to run JSON, memory files, logs, and `merge-checklist.md`. The app removes
+Durable state is limited to run JSON, memory files, logs, and `merge-checklist.md`. Each verified
+PR resolution also writes `.more-agents/memory/pr-resolutions/pr-<number>.md` with a brief record of
+the accepted design pattern, relevant files, resolved SHA, and verification outcome. The app removes
 the cloned workspace after merge, block, or failure.

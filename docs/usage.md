@@ -135,8 +135,12 @@ export GITHUB_WEBHOOK_SECRET=...
 Start the webhook server:
 
 ```bash
-uv run more-agents webhook-server --root /var/lib/more-agents --host 0.0.0.0 --port 8080
+uv run more-agents webhook-server --host 0.0.0.0 --port 8080
 ```
+
+By default the webhook server stores state in `~/.more-agents-state`, avoiding system paths such as
+`/var/lib` that may not be writable on macOS. To choose a different writable location, pass `--root`
+or set `MORE_AGENTS_STATE_ROOT`.
 
 In a repository where the app is installed, comment on a PR:
 
@@ -149,6 +153,21 @@ dependencies with locked/frozen package-manager commands where possible, attempt
 runs configured `test_commands` or basic checks, asks Codex CLI to resolve conflicts or repair
 check failures, pushes verified commits to the PR branch when allowed, merges through the GitHub
 API, posts a PR status comment, and writes `.more-agents/runs/<run-id>/merge-checklist.md`.
+When GitHub does not allow writes to the original PR head, the app pushes the verified resolution to
+a replacement branch, opens or updates a replacement PR against the same base branch, and merges
+that replacement PR instead of stopping at a blocker.
+
+Any text after the command is passed to Codex as user intent. For example,
+`@more-agents resolve keep the public API stable` gives the resolver that instruction alongside the
+PR body, changed files, compact diff context, and repository memory.
+
+After verification passes, the app records the resolution in
+`.more-agents/memory/pr-resolutions/pr-<number>.md`. Those brief markdown notes are included in
+future Codex prompts so earlier design decisions guide later conflict resolutions.
+
+For Python repositories, default verification follows the project toolchain. Repositories with
+`uv.lock` run `uv sync --frozen --all-extras`, then `uv run pytest` and `uv run ruff check .`;
+plain `pyproject.toml` repositories fall back to `python -m pytest` and `python -m ruff check .`.
 
 No dry-run, mock provider, fake PR payload, or placeholder success marks a conflict workflow
 complete.

@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -37,6 +39,41 @@ async def test_github_create_pr_uses_existing_open_pr(monkeypatch):
     assert pr.number == 7
     assert pr.url == "https://github.test/pr/7"
     assert calls == ["GET /repos/owner/repo/pulls", "PATCH /repos/owner/repo/pulls/7"]
+
+
+@pytest.mark.asyncio
+async def test_github_create_pr_uses_requested_base_branch(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+    payloads: list[dict] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, request=request, json=[])
+        payloads.append(json.loads(request.content))
+        return httpx.Response(
+            201,
+            request=request,
+            json={"number": 8, "html_url": "https://github.test/pr/8"},
+        )
+
+    transport = httpx.MockTransport(handler)
+    original_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        kwargs["transport"] = transport
+        return original_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
+
+    pr = await GitHubService("owner/repo").create_or_update_pr(
+        "branch",
+        "title",
+        "body",
+        base="release",
+    )
+
+    assert pr.number == 8
+    assert payloads == [{"head": "branch", "base": "release", "title": "title", "body": "body"}]
 
 
 @pytest.mark.asyncio
